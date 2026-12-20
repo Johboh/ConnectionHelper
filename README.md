@@ -15,6 +15,21 @@ Arduino (using Arduino IDE or PlatformIO) and ESP-IDF (using Espressif IoT Devel
   - Or use the included [upload.py](./upload.py) script: `python ./upload.py -u http://192.168.1.10:81 ./build/firmware.bin`
 - Upload from URI (client driven).
 
+#### Leaving out OTA methods
+All OTA methods are built by default. With ESP-IDF, you can leave out the ones you don't use (to save on library flash size as well as RAM usage) in menuconfig, under `ConnectionHelper`, to keep them out of the firmware:
+- `CONFIG_CONNECTION_HELPER_OTA_WEB`: upload via the web server.
+  - `CONFIG_CONNECTION_HELPER_OTA_WEB_UI`: the web UI. Without it, upload with curl or `upload.py` still works.
+- `CONFIG_CONNECTION_HELPER_OTA_ARDUINO`: ArduinoOTA.
+- `CONFIG_CONNECTION_HELPER_OTA_URL`: upload from URI, with `OtaHelper::updateFrom()`.
+
+For example, in `sdkconfig.defaults`:
+```
+CONFIG_CONNECTION_HELPER_OTA_ARDUINO=n
+```
+A method that is left out is not started, even if enabled in `OtaHelper::Configuration`; a warning is logged instead. Without `CONFIG_CONNECTION_HELPER_OTA_URL`, `OtaHelper::updateFrom()` is not available.
+
+Without menuconfig, like on Arduino or as a PlatformIO library, define `CONNECTION_HELPER_OTA_WEB`, `CONNECTION_HELPER_OTA_WEB_UI`, `CONNECTION_HELPER_OTA_ARDUINO` or `CONNECTION_HELPER_OTA_URL` to `0` instead. For example, in `platformio.ini`: `build_flags = -DCONNECTION_HELPER_OTA_ARDUINO=0`
+
 ### Installation
 #### PlatformIO (Arduino or ESP-IDF):
 Add the following to `lib_deps` for __ESP32__:
