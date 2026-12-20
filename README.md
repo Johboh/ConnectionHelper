@@ -34,7 +34,7 @@ Without menuconfig, like on Arduino or as a PlatformIO library, define `CONNECTI
 #### PlatformIO (Arduino or ESP-IDF):
 Add the following to `lib_deps` for __ESP32__:
 ```
-   Johboh/ConnectionHelper@^3.0.18
+   Johboh/ConnectionHelper@^3.1.0
 ```
 For __ESP8266__, use the legacy 2.x version:
 ```
@@ -50,7 +50,7 @@ In your existing `idf_component.yml` or in a new `idf_component.yml` next to you
 ```
 dependencies:
   johboh/connectionhelper:
-    version: ">=3.0.18"
+    version: ">=3.1.0"
 ```
 
 ### Example
