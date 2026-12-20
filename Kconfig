@@ -1,0 +1,41 @@
+menu "ConnectionHelper"
+
+    config CONNECTION_HELPER_KCONFIG
+        bool
+        default y
+        help
+            Always set when this Kconfig is part of the build. Builds without it, like on Arduino or as a PlatformIO
+            library, have no options below, and build all OTA methods.
+
+    config CONNECTION_HELPER_OTA_WEB
+        bool "OTA via the local web server"
+        default y
+        help
+            Upload firmware or spiffs to the device over HTTP, from a browser or with curl or upload.py. Started by
+            OtaHelper::start() when web_ota.enabled is set. Without it, the HTTP server code is left out of the
+            firmware.
+
+    config CONNECTION_HELPER_OTA_WEB_UI
+        bool "Web UI for uploading"
+        depends on CONNECTION_HELPER_OTA_WEB
+        default y
+        help
+            A page for uploading firmware or spiffs from a browser, shown when web_ota.ui_enabled is set. Without it,
+            uploading with curl or upload.py still works, and the page is left out of the firmware.
+
+    config CONNECTION_HELPER_OTA_ARDUINO
+        bool "Arduino OTA (espota)"
+        default y
+        help
+            Upload firmware or spiffs from the Arduino IDE, PlatformIO (upload_protocol = espota) or espota.py.
+            Started by OtaHelper::start() when arduino_ota.enabled is set. Without it, the Arduino OTA code is left out
+            of the firmware.
+
+    config CONNECTION_HELPER_OTA_URL
+        bool "OTA by downloading from a URL"
+        default y
+        help
+            Let the device download firmware or spiffs from a URL, with OtaHelper::updateFrom(). Without it,
+            updateFrom() is not available.
+
+endmenu

@@ -4,7 +4,9 @@
 #include "OtaHelper.h"
 #include "LogHelper.h"
 #include "MD5Builder.h"
+#if CONNECTION_HELPER_OTA_WEB_UI
 #include "ota_html.h"
+#endif
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
@@ -15,9 +17,13 @@
 #include <esp_log.h>
 #include <esp_ota_ops.h>
 #include <esp_timer.h>
+#if CONNECTION_HELPER_OTA_WEB
 #include <esp_tls_crypto.h>
+#endif
+#if CONNECTION_HELPER_OTA_ARDUINO
 #include <lwip/sockets.h>
 #include <lwip/sys.h>
+#endif
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 4, 0)
 #include <esp_flash_spi_init.h>
 #if __cplusplus >= 202002L
@@ -74,6 +80,26 @@ bool OtaHelper::start() {
   // Username cleanup
   _configuration.web_ota.credentials.username = trim(_configuration.web_ota.credentials.username);
 
+  // OTA methods left out in Kconfig are not started, and not waited for before canceling rollback.
+#if !CONNECTION_HELPER_OTA_WEB
+  if (_configuration.web_ota.enabled) {
+    log(ESP_LOG_WARN, "Web UI/OTA is enabled, but left out in Kconfig (CONFIG_CONNECTION_HELPER_OTA_WEB). Ignoring.");
+    _configuration.web_ota.enabled = false;
+  }
+#elif !CONNECTION_HELPER_OTA_WEB_UI
+  if (_configuration.web_ota.enabled && _configuration.web_ota.ui_enabled) {
+    log(ESP_LOG_WARN, "Web UI is enabled, but left out in Kconfig (CONFIG_CONNECTION_HELPER_OTA_WEB_UI). Ignoring.");
+    _configuration.web_ota.ui_enabled = false;
+  }
+#endif
+#if !CONNECTION_HELPER_OTA_ARDUINO
+  if (_configuration.arduino_ota.enabled) {
+    log(ESP_LOG_WARN,
+        "Arduino OTA is enabled, but left out in Kconfig (CONFIG_CONNECTION_HELPER_OTA_ARDUINO). Ignoring.");
+    _configuration.arduino_ota.enabled = false;
+  }
+#endif
+
   log(ESP_LOG_INFO, "Starting OtaHelper with the following configuration");
   log(ESP_LOG_INFO, "  - Rollback Strategy: " +
                         std::string(_configuration.rollback_strategy == RollbackStrategy::AUTO ? "auto" : "manual"));
@@ -104,7 +130,11 @@ bool OtaHelper::start() {
     _rollback_bits_to_wait_for += ARDUINO_OTA_STARTED_BIT;
   }
 
+#if CONNECTION_HELPER_OTA_URL
   log(ESP_LOG_INFO, "  - Remote URI download: enabled (always)");
+#else
+  log(ESP_LOG_INFO, "  - Remote URI download: disabled (left out in Kconfig)");
+#endif
 
   if (_configuration.rollback_strategy == RollbackStrategy::AUTO) {
     auto can_rollback = esp_ota_check_rollback_is_possible();
@@ -118,12 +148,18 @@ bool OtaHelper::start() {
     }
   }
 
+#if CONNECTION_HELPER_OTA_ARDUINO
   if (_configuration.arduino_ota.enabled) {
     xTaskCreate(arduinoOtaUdpServerTask, "arduino_udp", ARDUINO_OTA_TASK_STACK_SIZE, this,
                 _configuration.arduino_ota.task_priority, NULL);
   }
+#endif
 
+#if CONNECTION_HELPER_OTA_WEB
   bool success = !_configuration.web_ota.enabled || startWebserver();
+#else
+  bool success = true;
+#endif
   return success;
 }
 
@@ -136,6 +172,7 @@ void OtaHelper::cancelRollback() {
   }
 }
 
+#if CONNECTION_HELPER_OTA_URL
 bool OtaHelper::updateFrom(std::string &url, FlashMode flash_mode, std::string md5_hash) {
   auto *partition = findPartition(flash_mode);
   if (partition == nullptr) {
@@ -159,11 +196,13 @@ bool OtaHelper::updateFrom(std::string &url, FlashMode flash_mode, std::string m
   }
   return success;
 }
+#endif
 
 // #########################################################################
 // OTA via local HTTP webserver / web UI
 // #########################################################################
 
+#if CONNECTION_HELPER_OTA_WEB
 void OtaHelper::setNotAuthenticatedResonse(httpd_req_t *req) {
   httpd_resp_set_status(req, HTTPD_401);
   httpd_resp_set_hdr(req, "Connection", "keep-alive");
@@ -211,6 +250,7 @@ bool OtaHelper::handleAuthentication(httpd_req_t *req) {
   return true; // All good.
 }
 
+#if CONNECTION_HELPER_OTA_WEB_UI
 esp_err_t OtaHelper::httpGetHandler(httpd_req_t *req) {
   OtaHelper *_this = (OtaHelper *)req->user_ctx;
 
@@ -228,6 +268,8 @@ esp_err_t OtaHelper::httpGetHandler(httpd_req_t *req) {
   httpd_resp_send(req, html.c_str(), HTTPD_RESP_USE_STRLEN);
   return ESP_OK;
 }
+#endif
+
 esp_err_t OtaHelper::httpPostHandler(httpd_req_t *req) {
   OtaHelper *_this = (OtaHelper *)req->user_ctx;
 
@@ -320,6 +362,7 @@ bool OtaHelper::startWebserver() {
     return false;
   }
 
+#if CONNECTION_HELPER_OTA_WEB_UI
   if (_configuration.web_ota.ui_enabled) {
     httpd_uri_t ota_root = {
         .uri = "/",
@@ -331,6 +374,7 @@ bool OtaHelper::startWebserver() {
       return false;
     }
   }
+#endif
 
   xEventGroupSetBits(_rollback_event_group, WEB_OTA_STARTED_BIT);
   return true;
@@ -355,11 +399,13 @@ int OtaHelper::fillBuffer(httpd_req_t *req, char *buffer, size_t buffer_size) {
   }
   return total_read;
 }
+#endif
 
 // #########################################################################
 // OTA via remote URI
 // #########################################################################
 
+#if CONNECTION_HELPER_OTA_URL
 esp_err_t OtaHelper::httpEventHandler(esp_http_client_event_t *evt) {
   OtaHelper *_this = (OtaHelper *)evt->user_data;
 
@@ -480,11 +526,13 @@ int OtaHelper::fillBuffer(esp_http_client_handle_t client, char *buffer, size_t 
   }
   return total_read;
 }
+#endif
 
 // #########################################################################
 // OTA via ArduinoOTA
 // #########################################################################
 
+#if CONNECTION_HELPER_OTA_ARDUINO
 void OtaHelper::arduinoOtaUdpServerTask(void *pvParameters) {
   OtaHelper *_this = (OtaHelper *)pvParameters;
 
@@ -807,6 +855,7 @@ int OtaHelper::fillBuffer(int socket, char *buffer, size_t buffer_size, size_t t
   }
   return total_read;
 }
+#endif
 
 // #########################################################################
 // ESP-IDF OTA generic

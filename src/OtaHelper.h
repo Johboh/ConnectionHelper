@@ -4,10 +4,52 @@
 #ifndef __OTA_HELPER_H__
 #define __OTA_HELPER_H__
 
+#include <sdkconfig.h>
+
+// Which OTA methods are built, set in Kconfig (menuconfig: ConnectionHelper). Without Kconfig, like on Arduino or as a
+// PlatformIO library, all are built. There, define one of these to 0 to leave that method out, for example with
+// -DCONNECTION_HELPER_OTA_ARDUINO=0 in build_flags.
+#ifndef CONNECTION_HELPER_OTA_WEB
+#if defined(CONFIG_CONNECTION_HELPER_KCONFIG) && !defined(CONFIG_CONNECTION_HELPER_OTA_WEB)
+#define CONNECTION_HELPER_OTA_WEB 0
+#else
+#define CONNECTION_HELPER_OTA_WEB 1
+#endif
+#endif
+
+#ifndef CONNECTION_HELPER_OTA_WEB_UI
+#if !CONNECTION_HELPER_OTA_WEB ||                                                                                      \
+    (defined(CONFIG_CONNECTION_HELPER_KCONFIG) && !defined(CONFIG_CONNECTION_HELPER_OTA_WEB_UI))
+#define CONNECTION_HELPER_OTA_WEB_UI 0
+#else
+#define CONNECTION_HELPER_OTA_WEB_UI 1
+#endif
+#endif
+
+#ifndef CONNECTION_HELPER_OTA_ARDUINO
+#if defined(CONFIG_CONNECTION_HELPER_KCONFIG) && !defined(CONFIG_CONNECTION_HELPER_OTA_ARDUINO)
+#define CONNECTION_HELPER_OTA_ARDUINO 0
+#else
+#define CONNECTION_HELPER_OTA_ARDUINO 1
+#endif
+#endif
+
+#ifndef CONNECTION_HELPER_OTA_URL
+#if defined(CONFIG_CONNECTION_HELPER_KCONFIG) && !defined(CONFIG_CONNECTION_HELPER_OTA_URL)
+#define CONNECTION_HELPER_OTA_URL 0
+#else
+#define CONNECTION_HELPER_OTA_URL 1
+#endif
+#endif
+
 #include <esp_err.h>
 #include <esp_event.h>
+#if CONNECTION_HELPER_OTA_URL
 #include <esp_http_client.h>
+#endif
+#if CONNECTION_HELPER_OTA_WEB
 #include <esp_http_server.h>
+#endif
 #include <esp_log.h>
 #include <esp_netif.h>
 #include <esp_partition.h>
@@ -38,6 +80,8 @@ const char TAG[] = "OtaHelper";
  *   curl -X POST -H "X-Flash-Mode: firmware" -H "Content-Type: application/octet-stream" \
  *        --data-binary "@/path/to/firmware.bin" http://<device-ip>:<port-number>/
  * - Using URI via remote HTTP server, invoked by the device itself.
+ *
+ * Each of these can be left out of the build in Kconfig (menuconfig: ConnectionHelper).
  */
 class OtaHelper {
 public:
@@ -58,6 +102,7 @@ public:
   struct ArduinoOta {
     /**
      * When enabled, consume around 4.8k of heap.
+     * Ignored, with a warning, if Arduino OTA is left out in Kconfig (CONFIG_CONNECTION_HELPER_OTA_ARDUINO).
      */
     bool enabled = true;
     uint16_t udp_listenting_port = 3232;
@@ -87,6 +132,8 @@ public:
     std::string id = "";
     /**
      * When enabled, consume around 7.2k of heap.
+     * Ignored, with a warning, if OTA via the local web server is left out in Kconfig
+     * (CONFIG_CONNECTION_HELPER_OTA_WEB).
      */
     bool enabled = true;
     /**
@@ -97,6 +144,7 @@ public:
     /**
      * If set to true, will show a UI for uploading firmware and spiffs at the given host and port.
      * If false, no UI is shown but uploading using curl is still possible (see class documentation):
+     * Ignored, with a warning, if the web UI is left out in Kconfig (CONFIG_CONNECTION_HELPER_OTA_WEB_UI).
      */
     bool ui_enabled = true;
 
@@ -187,10 +235,12 @@ public:
     SPIFFS,
   };
 
+#if CONNECTION_HELPER_OTA_URL
   /**
    * @brief Try to update firmware/spiffs from the given URL.
    * WiFi needs to be established first.
    * Will not restart/reboot on success or failure. Caller is responsible to reboot on sucess (or at a convinient time).
+   * Not available if OTA by downloading from a URL is left out in Kconfig (CONFIG_CONNECTION_HELPER_OTA_URL).
    *
    * @param url url to update from. This should be the bin file to update with.
    * @param flash_mode flash mode to use.
@@ -198,6 +248,7 @@ public:
    * @return true if successful.
    */
   bool updateFrom(std::string &url, FlashMode flash_mode, std::string md5_hash = "");
+#endif
 
   /**
    * @brief Callback when this object want to log something.
@@ -227,6 +278,7 @@ private: // OTA (generic)
 
   const esp_partition_t *findPartition(FlashMode flash_mode);
 
+#if CONNECTION_HELPER_OTA_WEB
 private: // OTA via local HTTP webserver / web UI
   bool startWebserver();
   int fillBuffer(httpd_req_t *req, char *buffer, size_t buffer_size);
@@ -237,15 +289,21 @@ private: // OTA via local HTTP webserver / web UI
   // Will set proper headers. If this returns false, caller should not continue or set anything.
   bool handleAuthentication(httpd_req_t *req);
 
+#if CONNECTION_HELPER_OTA_WEB_UI
   static esp_err_t httpGetHandler(httpd_req_t *req);
+#endif
   static esp_err_t httpPostHandler(httpd_req_t *req);
+#endif
 
+#if CONNECTION_HELPER_OTA_URL
 private: // OTA via remote URI
   bool downloadAndWriteToPartition(const esp_partition_t *partition, FlashMode flash_mode, std::string &url,
                                    std::string &md5hash);
   static esp_err_t httpEventHandler(esp_http_client_event_t *evt);
   int fillBuffer(esp_http_client_handle_t client, char *buffer, size_t buffer_size);
+#endif
 
+#if CONNECTION_HELPER_OTA_ARDUINO
 private: // OTA via ArduinoOTA
   static void arduinoOtaUdpServerTask(void *pvParameters);
 
@@ -266,6 +324,7 @@ private: // OTA via ArduinoOTA
   bool connectToHostForArduino(ArduinoOtaHandshake &update, char *host_ip);
 
   int fillBuffer(int socket, char *buffer, size_t buffer_size, size_t total_bytes_left);
+#endif
 
 private: // Rollback
   static void rollbackWatcherTask(void *pvParameters);
